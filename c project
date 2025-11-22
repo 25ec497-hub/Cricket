@@ -1,0 +1,195 @@
+#include <stdio.h>    
+#include <stdlib.h>   
+#include <string.h>   
+#include <ctype.h>    
+
+// --- 1. Data Structures ---
+#define MAX_PLAYERS 11
+#define NAME_LEN 50
+#define INPUT_BUFFER_SIZE 256 
+
+typedef struct {
+    char name[NAME_LEN];
+    int runs, balls, out;
+} Player;
+
+typedef struct {
+    char name[NAME_LEN];
+    Player p[MAX_PLAYERS];
+    int score, wkts, striker, non_striker, next_idx;
+} Team;
+
+typedef struct {
+    Team t1, t2;
+    int max_overs, overs, balls;
+    Team *bat, *bowl;
+} Match;
+
+// --- 2. Helper Functions ---
+
+void pseudo_clear() {
+    for (int i = 0; i < 50; i++) {
+        printf("\n");
+    }
+}
+
+void get_line(char *buffer, int size) {
+    if (fgets(buffer, size, stdin) != NULL) {
+        size_t len = strlen(buffer);
+        if (len > 0 && buffer[len - 1] == '\n') {
+            buffer[len - 1] = '\0';
+        }
+    }
+}
+
+void swap_batsmen(Match *m) {
+    int temp = m->bat->striker;
+    m->bat->striker = m->bat->non_striker;
+    m->bat->non_striker = temp;
+}
+
+// --- 3. Core Match Logic (Safest Implementation) ---
+
+void init_match(Match *m) {
+    char input_buffer[INPUT_BUFFER_SIZE];
+    int overs_val = 0;
+    
+    printf("--- Match Setup ---\n");
+    
+    printf("Enter Team 1 Name: "); 
+    get_line(m->t1.name, NAME_LEN);
+    
+    printf("Enter Team 2 Name: "); 
+    get_line(m->t2.name, NAME_LEN);
+    
+    // Read Max Overs safely
+    while (overs_val <= 0) {
+        printf("Enter Max Overs (must be > 0): ");
+        get_line(input_buffer, INPUT_BUFFER_SIZE);
+        overs_val = atoi(input_buffer);
+        if (overs_val <= 0) printf("Invalid input. Try again.\n");
+    }
+    m->max_overs = overs_val;
+    
+    // Initialize Match State
+    m->overs = 0; m->balls = 0;
+    m->bat = &m->t1; m->bowl = &m->t2;
+    m->t1.score = m->t2.score = 0; m->t1.wkts = m->t2.wkts = 0;
+    
+    // Initialize Players using ultra-safe character assignment
+    for (int i = 0; i < MAX_PLAYERS; i++) {
+        // Player names: T1_P1, T1_P2, etc. (up to T1_P9, then T1_P10, T1_P11)
+        if (i < 9) { // P1 through P9
+            m->t1.p[i].name[0] = 'T';
+            m->t1.p[i].name[1] = '1';
+            m->t1.p[i].name[2] = '_';
+            m->t1.p[i].name[3] = 'P';
+            m->t1.p[i].name[4] = (char)('0' + (i + 1));
+            m->t1.p[i].name[5] = '\0';
+        } else if (i == 9) { // P10
+            strcpy(m->t1.p[i].name, "T1_P10");
+        } else if (i == 10) { // P11
+            strcpy(m->t1.p[i].name, "T1_P11");
+        }
+        
+        m->t1.p[i].runs = m->t1.p[i].balls = m->t1.p[i].out = 0;
+    }
+
+    m->bat->striker = 0; m->bat->non_striker = 1; m->bat->next_idx = 2;
+}
+
+void update_score(Match *m, int runs) {
+    if (runs < 1 || runs > 6) return;
+    
+    Player *striker = &m->bat->p[m->bat->striker];
+    
+    m->bat->score += runs;
+    striker->runs += runs;
+    striker->balls++;
+    m->balls++;
+
+    if (runs % 2 != 0) swap_batsmen(m);
+
+    if (m->balls == 6) {
+        m->overs++;
+        m->balls = 0;
+        swap_batsmen(m); 
+        printf("\n*** END OF OVER %d ***\n", m->overs);
+    }
+}
+
+void take_wicket(Match *m) {
+    m->bat->wkts++;
+    Player *out_p = &m->bat->p[m->bat->striker];
+    out_p->out = 1;
+    m->balls++;
+    printf("\n*** WICKET! %s is OUT! ***\n", out_p->name);
+
+    if (m->bat->wkts == 10) return; 
+
+    m->bat->striker = m->bat->next_idx;
+    m->bat->next_idx++;
+
+    if (m->balls == 6) {
+        m->overs++;
+        m->balls = 0;
+        swap_batsmen(m);
+    }
+}
+
+void print_score(const Match *m) {
+    const Player *s = &m->bat->p[m->bat->striker];
+    const Player *ns = &m->bat->p[m->bat->non_striker];
+    
+    printf("\n============================================\n");
+    printf("     🏏 %s BATTING 🏏\n", m->bat->name);
+    printf("============================================\n");
+    
+    printf("SCORE: %d/%d (%d.%d Overs)\n", m->bat->score, m->bat->wkts, m->overs, m->balls);
+    printf("--------------------------------------------\n");
+    
+    printf("  STRIKER: %s - %d runs (%d balls) **\n", s->name, s->runs, s->balls);
+    printf("  NON-STRIKER: %s - %d runs (%d balls)\n", ns->name, ns->runs, ns->balls);
+    
+    printf("--------------------------------------------\n");
+}
+
+// --- 4. Main Function ---
+int main() {
+    Match m;
+    char input_buffer[INPUT_BUFFER_SIZE];
+    char cmd;
+    
+    init_match(&m);
+    printf("\nMatch initialized! Starting play...\n");
+    
+    while (m.overs < m.max_overs && m.bat->wkts < 10) {
+        pseudo_clear();
+        print_score(&m);
+        
+        printf("\nEnter Command (1-6 for runs, 'W' for wicket, 'Q' to quit): ");
+        get_line(input_buffer, INPUT_BUFFER_SIZE);
+        
+        cmd = toupper(input_buffer[0]); 
+
+        if (isdigit(cmd)) {
+            update_score(&m, cmd - '0');
+        } else if (cmd == 'W') {
+            take_wicket(&m);
+        } else if (cmd == 'Q') {
+            printf("\n--- Match Quit. Final Score: %s %d/%d ---\n", 
+                   m.bat->name, m.bat->score, m.bat->wkts);
+            break;
+        } else {
+            printf("\nInvalid command: %c. Press ENTER to continue.\n", cmd);
+        }
+    }
+
+    if (m.overs == m.max_overs || m.bat->wkts == 10) {
+        printf("\n--- INNINGS ENDED ---\n");
+        printf("Final Score: %s %d/%d in %d.%d overs\n", 
+               m.bat->name, m.bat->score, m.bat->wkts, m.overs, m.balls);
+    }
+
+    return 0;
+}
